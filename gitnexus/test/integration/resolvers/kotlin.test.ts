@@ -3,16 +3,20 @@
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import path from 'path';
+import { isLanguageAvailable } from '../../../src/core/tree-sitter/parser-loader.js';
+import { SupportedLanguages } from '../../../src/config/supported-languages.js';
 import {
   FIXTURES, getRelationships, getNodesByLabel, edgeSet,
   runPipelineFromRepo, type PipelineResult,
 } from './helpers.js';
 
+const describeKotlin = isLanguageAvailable(SupportedLanguages.Kotlin) ? describe : describe.skip;
+
 // ---------------------------------------------------------------------------
 // Heritage: data class extends + implements interfaces (delegation specifiers)
 // ---------------------------------------------------------------------------
 
-describe('Kotlin heritage resolution', () => {
+describeKotlin('Kotlin heritage resolution', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -108,7 +112,7 @@ describe('Kotlin heritage resolution', () => {
 // Ambiguous: Handler + Runnable in two packages, explicit imports disambiguate
 // ---------------------------------------------------------------------------
 
-describe('Kotlin ambiguous symbol resolution', () => {
+describeKotlin('Kotlin ambiguous symbol resolution', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -157,7 +161,7 @@ describe('Kotlin ambiguous symbol resolution', () => {
   });
 });
 
-describe('Kotlin call resolution with arity filtering', () => {
+describeKotlin('Kotlin call resolution with arity filtering', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -181,7 +185,7 @@ describe('Kotlin call resolution with arity filtering', () => {
 // Member-call resolution: obj.method() resolves through pipeline
 // ---------------------------------------------------------------------------
 
-describe('Kotlin member-call resolution', () => {
+describeKotlin('Kotlin member-call resolution', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -210,7 +214,7 @@ describe('Kotlin member-call resolution', () => {
 // Receiver-constrained resolution: typed variables disambiguate same-named methods
 // ---------------------------------------------------------------------------
 
-describe('Kotlin receiver-constrained resolution', () => {
+describeKotlin('Kotlin receiver-constrained resolution', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -247,7 +251,7 @@ describe('Kotlin receiver-constrained resolution', () => {
 // Alias import resolution: import com.example.User as U resolves U → User
 // ---------------------------------------------------------------------------
 
-describe('Kotlin alias import resolution', () => {
+describeKotlin('Kotlin alias import resolution', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -283,7 +287,7 @@ describe('Kotlin alias import resolution', () => {
 // Constructor-call resolution: User("alice") resolves to User constructor
 // ---------------------------------------------------------------------------
 
-describe('Kotlin constructor-call resolution', () => {
+describeKotlin('Kotlin constructor-call resolution', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -333,7 +337,7 @@ describe('Kotlin constructor-call resolution', () => {
 // Variadic resolution: vararg doesn't get filtered by arity
 // ---------------------------------------------------------------------------
 
-describe('Kotlin variadic call resolution', () => {
+describeKotlin('Kotlin variadic call resolution', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -356,7 +360,7 @@ describe('Kotlin variadic call resolution', () => {
 // Local shadow: same-file definition takes priority over imported name
 // ---------------------------------------------------------------------------
 
-describe('Kotlin local definition shadows import', () => {
+describeKotlin('Kotlin local definition shadows import', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -385,7 +389,7 @@ describe('Kotlin local definition shadows import', () => {
 // disambiguates user.save() vs repo.save() via TypeEnv constructor inference
 // ---------------------------------------------------------------------------
 
-describe('Kotlin constructor-inferred type resolution', () => {
+describeKotlin('Kotlin constructor-inferred type resolution', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -427,7 +431,7 @@ it('resolves user.save() to models/User.kt via constructor-inferred type', () =>
 // this.save() resolves to enclosing class's / object's own method
 // ---------------------------------------------------------------------------
 
-describe('Kotlin this resolution', () => {
+describeKotlin('Kotlin this resolution', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -462,7 +466,7 @@ describe('Kotlin this resolution', () => {
 // Parent class resolution: EXTENDS + IMPLEMENTS edges
 // ---------------------------------------------------------------------------
 
-describe('Kotlin parent resolution', () => {
+describeKotlin('Kotlin parent resolution', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -504,7 +508,7 @@ describe('Kotlin parent resolution', () => {
 // super.save() resolves to parent class's save method
 // ---------------------------------------------------------------------------
 
-describe('Kotlin super resolution', () => {
+describeKotlin('Kotlin super resolution', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {
@@ -532,7 +536,7 @@ describe('Kotlin super resolution', () => {
 // super.save() resolves to generic parent class's save method
 // ---------------------------------------------------------------------------
 
-describe('Kotlin generic parent super resolution', () => {
+describeKotlin('Kotlin generic parent super resolution', () => {
   let result: PipelineResult;
 
   beforeAll(async () => {

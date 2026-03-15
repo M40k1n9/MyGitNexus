@@ -44,6 +44,7 @@ export type NodeProperties = {
   endLine?: number,
   language?: SupportedLanguages,
   isExported?: boolean,
+  tags?: string[],
   // Optional AST-derived framework hint (e.g. @Controller, @GetMapping)
   astFrameworkMultiplier?: number,
   astFrameworkReason?: string,
@@ -82,6 +83,35 @@ export type RelationshipType =
   | 'HAS_METHOD'
   | 'MEMBER_OF'
   | 'STEP_IN_PROCESS'
+  | 'LOAD'
+  | 'STORE'
+  | 'DEFUSE'
+  | 'CALL'
+  | 'CALLIMPL'
+  | 'LAMBDA_PARAM'
+  | 'LAMBDA_CAPTURE'
+  | 'BIND_WEBXML'
+  | 'BIND_STRUTS_XML'
+  | 'BIND_DUBBO_XML'
+  | 'BIND_MOTAN_XML'
+  | 'BIND_MYBATIS_XML'
+  | 'BIND_MYBATIS_ANNOTATION'
+  | 'BIND_SPRING_ANNOTATION'
+  | 'BIND_JAXRS_ANNOTATION'
+  | 'BIND_JAXWS_ANNOTATION'
+  | 'BIND_JDK_HTTPSERVER'
+  | 'BIND_NETTY'
+  | 'BIND_THRIFT_IDL'
+  | 'BIND_JSP'
+  | 'BIND_JSF'
+  | 'BIND_JFINAL'
+  | 'BIND_JBOOT'
+  | 'BIND_SOLON'
+  | 'BIND_CXF_XML'
+  | 'BIND_YAML'
+  | 'BIND_PROPERTIES'
+  | 'BIND_POM'
+  | 'BIND_GRADLE'
 
 export interface GraphNode {
   id:  string,

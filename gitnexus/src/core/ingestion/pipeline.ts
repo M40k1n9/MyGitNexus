@@ -9,6 +9,9 @@ import {
 import { processCalls, processCallsFromExtracted, processRoutesFromExtracted } from './call-processor.js';
 import { processHeritage, processHeritageFromExtracted } from './heritage-processor.js';
 import { computeMRO } from './mro-processor.js';
+import { processWiring } from './wiring/wiring-processor.js';
+import { processJavaFrameworkWiring } from './wiring/java-framework-wiring.js';
+import { processJavaDataflow, materializeCallDataflowEdges } from './dataflow/java-dataflow-processor.js';
 import { processCommunities } from './community-processor.js';
 import { processProcesses } from './process-processor.js';
 import { createResolutionContext } from './resolution-context.js';
@@ -334,6 +337,56 @@ export const runPipelineFromRepo = async (
     if (isDev && mroResult.entries.length > 0) {
       console.log(`🔀 MRO: ${mroResult.entries.length} classes analyzed, ${mroResult.ambiguityCount} ambiguities found, ${mroResult.overrideEdges} OVERRIDES edges`);
     }
+
+    onProgress({
+      phase: 'parsing',
+      percent: 81,
+      message: 'Processing wiring files...',
+      stats: { filesProcessed: totalFiles, totalFiles, nodesCreated: graph.nodeCount },
+    });
+
+    const wiringPaths = scannedFiles
+      .map(f => f.path)
+      .filter(p =>
+        p.endsWith('web.xml')
+        || p.endsWith('struts.xml')
+        || p.endsWith('.thrift')
+        || p.endsWith('.jsp')
+        || p.endsWith('.jspx')
+        || p.endsWith('.xhtml')
+        || p.endsWith('faces-config.xml')
+        || p.endsWith('.properties')
+        || p.endsWith('.yml')
+        || p.endsWith('.yaml')
+        || p.endsWith('pom.xml')
+        || p.endsWith('.gradle')
+        || p.endsWith('.gradle.kts')
+        || (p.endsWith('.xml') && (p.toLowerCase().includes('dubbo') || p.toLowerCase().includes('motan')))
+        || (p.endsWith('.xml') && p.toLowerCase().includes('cxf'))
+        || (p.endsWith('.xml') && (p.toLowerCase().includes('mybatis') || p.toLowerCase().includes('mapper')))
+      );
+    const wiringContents = await readFileContents(repoPath, wiringPaths);
+    const wiringFiles = wiringPaths
+      .filter(p => wiringContents.has(p))
+      .map(p => ({ path: p, content: wiringContents.get(p)! }));
+    const wiringStats = processWiring(graph, wiringFiles);
+
+    const javaPaths = scannedFiles.map(f => f.path).filter(p => p.endsWith('.java'));
+    const javaContents = await readFileContents(repoPath, javaPaths);
+    const javaFiles = javaPaths
+      .filter(p => javaContents.has(p))
+      .map(p => ({ path: p, content: javaContents.get(p)! }));
+
+    processJavaFrameworkWiring(graph, javaFiles);
+    processJavaDataflow(graph, javaFiles);
+    materializeCallDataflowEdges(graph);
+
+    onProgress({
+      phase: 'parsing',
+      percent: 81,
+      message: `Wiring complete (${wiringStats.files} files, ${wiringStats.items} items, ${wiringStats.edges} edges)`,
+      stats: { filesProcessed: totalFiles, totalFiles, nodesCreated: graph.nodeCount },
+    });
 
     // ── Phase 5: Communities ───────────────────────────────────────────
     onProgress({

@@ -1,14 +1,20 @@
 import { defineConfig } from 'vitest/config';
 
+const isWin32 = process.platform === 'win32';
+
 export default defineConfig({
   test: {
     globalSetup: ['test/global-setup.ts'],
     include: ['test/**/*.test.ts'],
     testTimeout: 30000,
     pool: 'forks',
+    maxWorkers: isWin32 ? 1 : undefined,
     globals: true,
     setupFiles: ['test/setup.ts'],
-    teardownTimeout: 3000,
+    // Windows filesystem cleanup (rm/rename) can be slow/flaky; too-low teardown
+    // timeout can cause the fork worker to be killed, surfacing as
+    // "Worker exited unexpectedly" / EPIPE noise.
+    teardownTimeout: isWin32 ? 120000 : 3000,
     dangerouslyIgnoreUnhandledErrors: true, // KuzuDB N-API destructor segfaults on fork exit — not a test failure
     coverage: {
       provider: 'v8',

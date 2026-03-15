@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { createRequire } from 'node:module';
 import { buildTypeEnv, type TypeEnv, type TypeEnvironment } from '../../src/core/ingestion/type-env.js';
 import Parser from 'tree-sitter';
 import TypeScript from 'tree-sitter-typescript';
@@ -8,9 +9,18 @@ import Go from 'tree-sitter-go';
 import Rust from 'tree-sitter-rust';
 import Python from 'tree-sitter-python';
 import CPP from 'tree-sitter-cpp';
-import Kotlin from 'tree-sitter-kotlin';
 import PHP from 'tree-sitter-php';
 import Ruby from 'tree-sitter-ruby';
+
+const require = createRequire(import.meta.url);
+let Kotlin: any | undefined;
+try {
+  const mod = require('tree-sitter-kotlin');
+  Kotlin = mod?.default ?? mod;
+} catch {
+  Kotlin = undefined;
+}
+const itKotlin = Kotlin ? it : it.skip;
 
 const parser = new Parser();
 
@@ -622,7 +632,7 @@ class Standalone {
   });
 
   describe('Kotlin object_declaration this resolution', () => {
-    it('resolves this inside object declaration', () => {
+    itKotlin('resolves this inside object declaration', () => {
       const code = `
 object AppConfig {
   fun setup() {
@@ -1245,7 +1255,7 @@ class RepoService {
     });
 
     describe('Kotlin constructor inference', () => {
-      it('still extracts explicit type annotations', () => {
+      itKotlin('still extracts explicit type annotations', () => {
         const tree = parse(`
           fun main() {
             val user: User = User()
@@ -1255,7 +1265,7 @@ class RepoService {
         expect(flatGet(env, 'user')).toBe('User');
       });
 
-      it('infers type from constructor call when class is in same file', () => {
+      itKotlin('infers type from constructor call when class is in same file', () => {
         const tree = parse(`
           class User(val name: String)
           fun main() {
@@ -1266,7 +1276,7 @@ class RepoService {
         expect(flatGet(env, 'user')).toBe('User');
       });
 
-      it('does NOT infer type from plain function call', () => {
+      itKotlin('does NOT infer type from plain function call', () => {
         const tree = parse(`
           fun getUser(): User = User("Alice")
           fun main() {
@@ -1278,7 +1288,7 @@ class RepoService {
         expect(flatGet(env, 'user')).toBeUndefined();
       });
 
-      it('infers type from constructor when class defined via SymbolTable', () => {
+      itKotlin('infers type from constructor when class defined via SymbolTable', () => {
         const tree = parse(`
           fun main() {
             val user = User("Alice")
@@ -1298,7 +1308,7 @@ class RepoService {
         expect(flatGet(env, 'user')).toBe('User');
       });
 
-      it('does NOT infer when SymbolTable says callee is a Function', () => {
+      itKotlin('does NOT infer when SymbolTable says callee is a Function', () => {
         const tree = parse(`
           fun main() {
             val result = doStuff()
@@ -1317,7 +1327,7 @@ class RepoService {
         expect(flatGet(env, 'result')).toBeUndefined();
       });
 
-      it('prefers explicit annotation over constructor inference', () => {
+      itKotlin('prefers explicit annotation over constructor inference', () => {
         const tree = parse(`
           class User(val name: String)
           fun main() {
@@ -1551,7 +1561,7 @@ class User : BaseModel<string> {
   });
 
   describe('constructorBindings merged into buildTypeEnv', () => {
-    it('returns constructor bindings for Kotlin val x = UnknownClass()', () => {
+    itKotlin('returns constructor bindings for Kotlin val x = UnknownClass()', () => {
       const tree = parse(`
         fun main() {
           val user = UnknownClass()
@@ -1565,7 +1575,7 @@ class User : BaseModel<string> {
       expect(constructorBindings[0].calleeName).toBe('UnknownClass');
     });
 
-    it('does NOT emit constructor binding when TypeEnv already resolved', () => {
+    itKotlin('does NOT emit constructor binding when TypeEnv already resolved', () => {
       const tree = parse(`
         fun main() {
           val user: User = User()
@@ -1634,7 +1644,7 @@ REPO = Repo.new
       expect(constructorBindings[0].calleeName).toBe('Repo');
     });
 
-    it('includes scope key in constructor bindings', () => {
+    itKotlin('includes scope key in constructor bindings', () => {
       const tree = parse(`
         fun process() {
           val user = RemoteUser()

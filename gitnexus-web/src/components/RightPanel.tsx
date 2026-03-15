@@ -1,13 +1,14 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Send, Square, Sparkles, User,
-  PanelRightClose, Loader2, AlertTriangle, GitBranch
+  PanelRightClose, Loader2, AlertTriangle, GitBranch, Share2
 } from 'lucide-react';
 import { useAppState } from '../hooks/useAppState';
 import { ToolCallCard } from './ToolCallCard';
 import { isProviderConfigured } from '../core/llm/settings-service';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { ProcessesPanel } from './ProcessesPanel';
+import { DataflowPanel } from './DataflowPanel';
 export const RightPanel = () => {
   const {
     isRightPanelOpen,
@@ -28,16 +29,18 @@ export const RightPanel = () => {
   } = useAppState();
 
   const [chatInput, setChatInput] = useState('');
-  const [activeTab, setActiveTab] = useState<'chat' | 'processes'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'processes' | 'dataflow'>('chat');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll to bottom when messages update or while streaming
   useEffect(() => {
+    const shouldScroll = chatMessages.length > 0 || isChatLoading;
+    if (!shouldScroll) return;
     if (messagesEndRef.current) {
       messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [chatMessages, isChatLoading]);
+  }, [chatMessages.length, isChatLoading]);
 
   const resolveFilePathForUI = useCallback((requestedPath: string): string | null => {
     const req = requestedPath.replace(/\\/g, '/').replace(/^\.?\//, '').toLowerCase();
@@ -175,7 +178,7 @@ export const RightPanel = () => {
 
   // Adjust height when input changes
   useEffect(() => {
-    adjustTextareaHeight();
+    if (chatInput !== undefined) adjustTextareaHeight();
   }, [chatInput, adjustTextareaHeight]);
 
   // Chat handlers
@@ -214,6 +217,7 @@ export const RightPanel = () => {
         <div className="flex items-center gap-1">
           {/* Chat Tab */}
           <button
+            type="button"
             onClick={() => setActiveTab('chat')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${activeTab === 'chat'
               ? 'bg-accent/15 text-accent'
@@ -226,6 +230,7 @@ export const RightPanel = () => {
 
           {/* Processes Tab */}
           <button
+            type="button"
             onClick={() => setActiveTab('processes')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${activeTab === 'processes'
               ? 'bg-accent/15 text-accent'
@@ -238,10 +243,23 @@ export const RightPanel = () => {
               NEW
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('dataflow')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${activeTab === 'dataflow'
+              ? 'bg-accent/15 text-accent'
+              : 'text-text-muted hover:text-text-primary hover:bg-hover'
+              }`}
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>Dataflow</span>
+          </button>
         </div>
 
         {/* Close button */}
         <button
+          type="button"
           onClick={() => setRightPanelOpen(false)}
           className="p-1.5 text-text-muted hover:text-text-primary hover:bg-hover rounded transition-colors"
           title="Close Panel"
@@ -254,6 +272,12 @@ export const RightPanel = () => {
       {activeTab === 'processes' && (
         <div className="flex-1 flex flex-col overflow-hidden">
           <ProcessesPanel />
+        </div>
+      )}
+
+      {activeTab === 'dataflow' && (
+        <div className="flex-1 flex flex-col overflow-hidden">
+          <DataflowPanel />
         </div>
       )}
 
@@ -301,7 +325,8 @@ export const RightPanel = () => {
                 </p>
                 <div className="flex flex-wrap gap-2 justify-center">
                   {chatSuggestions.map((suggestion) => (
-                    <button
+                   <button
+                      type="button"
                       key={suggestion}
                       onClick={() => setChatInput(suggestion)}
                       className="px-3 py-1.5 bg-elevated border border-border-subtle rounded-full text-xs text-text-secondary hover:border-accent hover:text-text-primary transition-colors"
@@ -405,15 +430,17 @@ export const RightPanel = () => {
                 className="flex-1 bg-transparent border-none outline-none text-sm text-text-primary placeholder:text-text-muted resize-none min-h-[36px] scrollbar-thin"
                 style={{ height: '36px', overflowY: 'hidden' }}
               />
-              <button
-                onClick={clearChat}
-                className="px-2 py-1 text-xs text-text-muted hover:text-text-primary transition-colors"
-                title="Clear chat"
-              >
+               <button
+                 type="button"
+                 onClick={clearChat}
+                 className="px-2 py-1 text-xs text-text-muted hover:text-text-primary transition-colors"
+                 title="Clear chat"
+               >
                 Clear
               </button>
               {isChatLoading ? (
                 <button
+                  type="button"
                   onClick={stopChatResponse}
                   className="w-9 h-9 flex items-center justify-center bg-red-500/80 rounded-md text-white transition-all hover:bg-red-500"
                   title="Stop response"
@@ -422,6 +449,7 @@ export const RightPanel = () => {
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={handleSendMessage}
                   disabled={!chatInput.trim() || isAgentInitializing}
                   className="w-9 h-9 flex items-center justify-center bg-accent rounded-md text-white transition-all hover:bg-accent-dim disabled:opacity-50 disabled:cursor-not-allowed"
