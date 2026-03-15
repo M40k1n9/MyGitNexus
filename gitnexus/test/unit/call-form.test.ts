@@ -6,13 +6,17 @@ import TypeScript from 'tree-sitter-typescript';
 import Python from 'tree-sitter-python';
 import Java from 'tree-sitter-java';
 import CSharp from 'tree-sitter-c-sharp';
-import Kotlin from 'tree-sitter-kotlin';
 import Go from 'tree-sitter-go';
 import Rust from 'tree-sitter-rust';
 import CPP from 'tree-sitter-cpp';
 import PHP from 'tree-sitter-php';
+import { createRequire } from 'node:module';
 import { LANGUAGE_QUERIES } from '../../src/core/ingestion/tree-sitter-queries.js';
 import { SupportedLanguages } from '../../src/config/supported-languages.js';
+
+const _require = createRequire(import.meta.url);
+let Kotlin: any = null;
+try { Kotlin = _require('tree-sitter-kotlin'); } catch {}
 
 /**
  * Helper: parse code, run the language query, and return all @call captures
@@ -227,7 +231,7 @@ describe('inferCallForm', () => {
     });
   });
 
-  describe('Kotlin', () => {
+  (Kotlin ? describe : describe.skip)('Kotlin', () => {
     it('detects free call', () => {
       parser.setLanguage(Kotlin);
       const code = `fun main() { doStuff() }`;
@@ -398,7 +402,7 @@ describe('extractReceiverName', () => {
     });
   });
 
-  describe('Kotlin', () => {
+  (Kotlin ? describe : describe.skip)('Kotlin', () => {
     it('extracts receiver from navigation_expression', () => {
       parser.setLanguage(Kotlin);
       const code = `fun main() { user.save() }`;
