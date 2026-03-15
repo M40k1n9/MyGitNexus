@@ -26,12 +26,19 @@ const FLUSH_EVERY = 500;
 // ============================================================================
 
 export const sanitizeUTF8 = (str: string): string => {
-  return str
+  const normalized = str
     .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
-    .replace(/[\uD800-\uDFFF]/g, '')
-    .replace(/[\uFFFE\uFFFF]/g, '');
+    .replace(/\r/g, '\n');
+
+  let out = '';
+  for (let i = 0; i < normalized.length; i++) {
+    const code = normalized.charCodeAt(i);
+    if (code <= 0x08 || code === 0x0B || code === 0x0C || (code >= 0x0E && code <= 0x1F) || code === 0x7F) continue;
+    if (code >= 0xD800 && code <= 0xDFFF) continue;
+    if (code === 0xFFFE || code === 0xFFFF) continue;
+    out += normalized[i];
+  }
+  return out;
 };
 
 export const escapeCSVField = (value: string | number | undefined | null): string => {
@@ -44,6 +51,19 @@ export const escapeCSVField = (value: string | number | undefined | null): strin
 export const escapeCSVNumber = (value: number | undefined | null, defaultValue: number = -1): string => {
   if (value === undefined || value === null) return String(defaultValue);
   return String(value);
+};
+
+const formatStringList = (values: unknown): string => {
+  const arr = Array.isArray(values) ? values : [];
+  if (arr.length === 0) return '[]';
+  const escaped = arr
+    .map(v => String(v))
+    .map(v => v
+      .replace(/\\/g, '\\\\')
+      .replace(/'/g, "''")
+      .replace(/,/g, '\\,')
+    );
+  return `[${escaped.map(v => `'${v}'`).join(',')}]`;
 };
 
 // ============================================================================
@@ -228,18 +248,18 @@ export const streamAllCSVsToDisk = async (
   // Create writers for every node type up-front
   const fileWriter = new BufferedCSVWriter(path.join(csvDir, 'file.csv'), 'id,name,filePath,content');
   const folderWriter = new BufferedCSVWriter(path.join(csvDir, 'folder.csv'), 'id,name,filePath');
-  const codeElementHeader = 'id,name,filePath,startLine,endLine,isExported,content,description';
+  const codeElementHeader = 'id,name,filePath,startLine,endLine,isExported,content,description,tags';
   const functionWriter = new BufferedCSVWriter(path.join(csvDir, 'function.csv'), codeElementHeader);
   const classWriter = new BufferedCSVWriter(path.join(csvDir, 'class.csv'), codeElementHeader);
   const interfaceWriter = new BufferedCSVWriter(path.join(csvDir, 'interface.csv'), codeElementHeader);
-  const methodHeader = 'id,name,filePath,startLine,endLine,isExported,content,description,parameterCount,returnType';
+  const methodHeader = 'id,name,filePath,startLine,endLine,isExported,content,description,parameterCount,returnType,tags';
   const methodWriter = new BufferedCSVWriter(path.join(csvDir, 'method.csv'), methodHeader);
   const codeElemWriter = new BufferedCSVWriter(path.join(csvDir, 'codeelement.csv'), codeElementHeader);
   const communityWriter = new BufferedCSVWriter(path.join(csvDir, 'community.csv'), 'id,label,heuristicLabel,keywords,description,enrichedBy,cohesion,symbolCount');
   const processWriter = new BufferedCSVWriter(path.join(csvDir, 'process.csv'), 'id,label,heuristicLabel,processType,stepCount,communities,entryPointId,terminalId');
 
   // Multi-language node types share the same CSV shape (no isExported column)
-  const multiLangHeader = 'id,name,filePath,startLine,endLine,content,description';
+  const multiLangHeader = 'id,name,filePath,startLine,endLine,content,description,tags';
   const MULTI_LANG_TYPES = ['Struct', 'Enum', 'Macro', 'Typedef', 'Union', 'Namespace', 'Trait', 'Impl',
     'TypeAlias', 'Const', 'Static', 'Property', 'Record', 'Delegate', 'Annotation', 'Constructor', 'Template', 'Module'] as const;
   const multiLangWriters = new Map<string, BufferedCSVWriter>();
@@ -321,6 +341,7 @@ export const streamAllCSVsToDisk = async (
           escapeCSVField((node.properties as any).description || ''),
           escapeCSVNumber(node.properties.parameterCount, 0),
           escapeCSVField(node.properties.returnType || ''),
+          escapeCSVField(formatStringList((node.properties as any).tags)),
         ].join(','));
         break;
       }
@@ -338,6 +359,7 @@ export const streamAllCSVsToDisk = async (
             node.properties.isExported ? 'true' : 'false',
             escapeCSVField(content),
             escapeCSVField((node.properties as any).description || ''),
+            escapeCSVField(formatStringList((node.properties as any).tags)),
           ].join(','));
         } else {
           // Multi-language node types (Struct, Impl, Trait, Macro, etc.)
@@ -352,6 +374,7 @@ export const streamAllCSVsToDisk = async (
               escapeCSVNumber(node.properties.endLine, -1),
               escapeCSVField(content),
               escapeCSVField((node.properties as any).description || ''),
+              escapeCSVField(formatStringList((node.properties as any).tags)),
             ].join(','));
           }
         }

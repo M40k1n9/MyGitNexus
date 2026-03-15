@@ -26,7 +26,49 @@ export type NodeTableName = typeof NODE_TABLES[number];
 export const REL_TABLE_NAME = 'CodeRelation';
 
 // Valid relation types
-export const REL_TYPES = ['CONTAINS', 'DEFINES', 'IMPORTS', 'CALLS', 'EXTENDS', 'IMPLEMENTS', 'HAS_METHOD', 'OVERRIDES', 'MEMBER_OF', 'STEP_IN_PROCESS'] as const;
+export const REL_TYPES = [
+  'CONTAINS',
+  'DEFINES',
+  'IMPORTS',
+  'CALLS',
+  'EXTENDS',
+  'IMPLEMENTS',
+  'HAS_METHOD',
+  'OVERRIDES',
+  'MEMBER_OF',
+  'STEP_IN_PROCESS',
+
+  'LOAD',
+  'STORE',
+  'DEFUSE',
+  'CALL',
+  'CALLIMPL',
+  'LAMBDA_PARAM',
+  'LAMBDA_CAPTURE',
+
+  'BIND_WEBXML',
+  'BIND_STRUTS_XML',
+  'BIND_DUBBO_XML',
+  'BIND_MOTAN_XML',
+  'BIND_MYBATIS_XML',
+  'BIND_MYBATIS_ANNOTATION',
+  'BIND_SPRING_ANNOTATION',
+  'BIND_JAXRS_ANNOTATION',
+  'BIND_JAXWS_ANNOTATION',
+  'BIND_JDK_HTTPSERVER',
+  'BIND_NETTY',
+  'BIND_THRIFT_IDL',
+  'BIND_JSP',
+  'BIND_JSF',
+  'BIND_JFINAL',
+  'BIND_JBOOT',
+  'BIND_SOLON',
+  'BIND_CXF_XML',
+  'BIND_YAML',
+  'BIND_PROPERTIES',
+  'BIND_POM',
+  'BIND_GRADLE',
+] as const;
 export type RelType = typeof REL_TYPES[number];
 
 // ============================================================================
@@ -65,6 +107,7 @@ CREATE NODE TABLE Function (
   isExported BOOLEAN,
   content STRING,
   description STRING,
+  tags STRING[],
   PRIMARY KEY (id)
 )`;
 
@@ -78,6 +121,7 @@ CREATE NODE TABLE Class (
   isExported BOOLEAN,
   content STRING,
   description STRING,
+  tags STRING[],
   PRIMARY KEY (id)
 )`;
 
@@ -91,6 +135,7 @@ CREATE NODE TABLE Interface (
   isExported BOOLEAN,
   content STRING,
   description STRING,
+  tags STRING[],
   PRIMARY KEY (id)
 )`;
 
@@ -106,6 +151,7 @@ CREATE NODE TABLE Method (
   description STRING,
   parameterCount INT32,
   returnType STRING,
+  tags STRING[],
   PRIMARY KEY (id)
 )`;
 
@@ -119,6 +165,7 @@ CREATE NODE TABLE CodeElement (
   isExported BOOLEAN,
   content STRING,
   description STRING,
+  tags STRING[],
   PRIMARY KEY (id)
 )`;
 
@@ -171,6 +218,7 @@ CREATE NODE TABLE \`${name}\` (
   endLine INT64,
   content STRING,
   description STRING,
+  tags STRING[],
   PRIMARY KEY (id)
 )`;
 
@@ -290,6 +338,15 @@ CREATE REL TABLE ${REL_TABLE_NAME} (
   FROM \`Template\` TO \`Constructor\`,
   FROM \`Module\` TO \`Module\`,
   FROM CodeElement TO Community,
+  FROM CodeElement TO CodeElement,
+  FROM CodeElement TO Function,
+  FROM CodeElement TO Method,
+  FROM CodeElement TO Class,
+  FROM CodeElement TO Interface,
+  FROM Function TO CodeElement,
+  FROM Method TO CodeElement,
+  FROM Class TO CodeElement,
+  FROM Interface TO CodeElement,
   FROM Interface TO Community,
   FROM Interface TO Function,
   FROM Interface TO Method,
