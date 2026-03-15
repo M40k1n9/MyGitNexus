@@ -18,6 +18,7 @@ import { NODE_TABLES } from '../core/kuzu/schema.js';
 import { GraphNode, GraphRelationship } from '../core/graph/types.js';
 import { searchFTSFromKuzu } from '../core/search/bm25-index.js';
 import { hybridSearch } from '../core/search/hybrid-search.js';
+import { aggregateEdgeTypeCounts, aggregateTagCounts } from '../core/metrics/coverage.js';
 // Embedding imports are lazy (dynamic import) to avoid loading onnxruntime-node
 // at server startup — crashes on unsupported Node ABI versions (#89)
 import { LocalBackend } from '../mcp/local/local-backend.js';
@@ -84,6 +85,155 @@ const buildGraph = async (): Promise<{ nodes: GraphNode[]; relationships: GraphR
   }
 
   return { nodes, relationships };
+};
+
+const escapeCypherString = (value: string): string => {
+  return value.replace(/'/g, "''");
+};
+
+const toCypherStringList = (values: string[]): string => {
+  if (values.length === 0) return '[]';
+  return `[${values.map(v => `'${escapeCypherString(v)}'`).join(',')}]`;
+};
+
+type NeighborhoodRelationship = GraphRelationship & { hop: number };
+
+const buildNeighborhood = async (
+  startId: string,
+  k: number,
+  edgeTypes: string[],
+  direction: 'out' | 'in' | 'both',
+  limits: { maxNodes: number; maxEdges: number }
+): Promise<{ nodes: GraphNode[]; relationships: NeighborhoodRelationship[]; nodeHops: Record<string, number> }> => {
+  const hopById = new Map<string, number>();
+  hopById.set(startId, 0);
+
+  const visited = new Set<string>([startId]);
+  let frontier: string[] = [startId];
+
+  const relationships: NeighborhoodRelationship[] = [];
+  const seenRel = new Set<string>();
+
+  const edgeTypeList = toCypherStringList(edgeTypes);
+
+  for (let hop = 1; hop <= k; hop++) {
+    if (frontier.length === 0) break;
+    if (visited.size >= limits.maxNodes) break;
+    if (relationships.length >= limits.maxEdges) break;
+
+    const frontierSet = new Set(frontier);
+    const frontierList = toCypherStringList(frontier);
+    const parts: string[] = [];
+
+    if (direction === 'out' || direction === 'both') {
+      parts.push(
+        `MATCH (a)-[r:CodeRelation]->(b) WHERE a.id IN ${frontierList} AND r.type IN ${edgeTypeList} RETURN a.id AS sourceId, b.id AS targetId, r.type AS type, r.confidence AS confidence, r.reason AS reason, r.step AS step`
+      );
+    }
+    if (direction === 'in' || direction === 'both') {
+      parts.push(
+        `MATCH (a)<-[r:CodeRelation]-(b) WHERE a.id IN ${frontierList} AND r.type IN ${edgeTypeList} RETURN b.id AS sourceId, a.id AS targetId, r.type AS type, r.confidence AS confidence, r.reason AS reason, r.step AS step`
+      );
+    }
+    if (parts.length === 0) break;
+
+    const relRows = await executeQuery(parts.join(' UNION '));
+    const nextFrontier: string[] = [];
+
+    for (const row of relRows) {
+      const sourceId = row.sourceId ?? row[0];
+      const targetId = row.targetId ?? row[1];
+      const type = row.type ?? row[2];
+      const confidence = row.confidence ?? row[3];
+      const reason = row.reason ?? row[4];
+      const step = row.step ?? row[5];
+
+      const key = `${sourceId}_${type}_${targetId}`;
+      if (!seenRel.has(key)) {
+        seenRel.add(key);
+        relationships.push({
+          id: key,
+          type,
+          sourceId,
+          targetId,
+          confidence,
+          reason,
+          step,
+          hop,
+        });
+      }
+
+      const neighborId = frontierSet.has(sourceId)
+        ? targetId
+        : (frontierSet.has(targetId) ? sourceId : null);
+
+      if (!neighborId) continue;
+      if (visited.has(neighborId)) continue;
+      visited.add(neighborId);
+      hopById.set(neighborId, hop);
+      nextFrontier.push(neighborId);
+
+      if (visited.size >= limits.maxNodes) break;
+    }
+
+    frontier = nextFrontier;
+  }
+
+  const ids = Array.from(visited);
+  const idsList = toCypherStringList(ids);
+
+  const nodes: GraphNode[] = [];
+  for (const table of NODE_TABLES) {
+    try {
+      let query = '';
+      if (table === 'File') {
+        query = `MATCH (n:File) WHERE n.id IN ${idsList} RETURN n.id AS id, n.name AS name, n.filePath AS filePath`;
+      } else if (table === 'Folder') {
+        query = `MATCH (n:Folder) WHERE n.id IN ${idsList} RETURN n.id AS id, n.name AS name, n.filePath AS filePath`;
+      } else if (table === 'Community') {
+        query = `MATCH (n:Community) WHERE n.id IN ${idsList} RETURN n.id AS id, n.label AS label, n.heuristicLabel AS heuristicLabel`;
+      } else if (table === 'Process') {
+        query = `MATCH (n:Process) WHERE n.id IN ${idsList} RETURN n.id AS id, n.label AS label, n.heuristicLabel AS heuristicLabel, n.processType AS processType, n.stepCount AS stepCount, n.communities AS communities, n.entryPointId AS entryPointId, n.terminalId AS terminalId`;
+      } else {
+        query = `MATCH (n:${table}) WHERE n.id IN ${idsList} RETURN n.id AS id, n.name AS name, n.filePath AS filePath, n.startLine AS startLine, n.endLine AS endLine, n.tags AS tags`;
+      }
+
+      let rows: any[] = [];
+      try {
+        rows = await executeQuery(query);
+      } catch {
+        if (!query.includes('n.tags AS tags')) continue;
+        const fallback = query.replace(/,\s*n\.tags AS tags\s*$/, '');
+        rows = await executeQuery(fallback);
+      }
+
+      for (const row of rows) {
+        nodes.push({
+          id: row.id ?? row[0],
+          label: table as GraphNode['label'],
+          properties: {
+            name: row.name ?? row.label ?? row[1],
+            filePath: row.filePath ?? row[2] ?? '',
+            startLine: row.startLine,
+            endLine: row.endLine,
+            tags: row.tags,
+            heuristicLabel: row.heuristicLabel,
+            processType: row.processType,
+            stepCount: row.stepCount,
+            communities: row.communities,
+            entryPointId: row.entryPointId,
+            terminalId: row.terminalId,
+          } as GraphNode['properties'],
+        });
+      }
+    } catch {
+    }
+  }
+
+  const nodeHops: Record<string, number> = {};
+  for (const [id, hop] of hopById.entries()) nodeHops[id] = hop;
+
+  return { nodes, relationships, nodeHops };
 };
 
 const statusFromError = (err: any): number => {
@@ -187,6 +337,68 @@ export const createServer = async (port: number, host: string = '127.0.0.1') => 
     }
   });
 
+  app.get('/api/dataflow/neighborhood', async (req, res) => {
+    try {
+      const entry = await resolveRepo(requestedRepo(req));
+      if (!entry) {
+        res.status(404).json({ error: 'Repository not found' });
+        return;
+      }
+
+      const nodeId = typeof req.query.nodeId === 'string' ? req.query.nodeId : '';
+      if (!nodeId) {
+        res.status(400).json({ error: 'Missing nodeId' });
+        return;
+      }
+
+      const parsedK = Number(req.query.k ?? 2);
+      const k = Number.isFinite(parsedK) ? Math.max(1, Math.min(6, Math.trunc(parsedK))) : 2;
+
+      const directionRaw = typeof req.query.direction === 'string' ? req.query.direction : 'both';
+      const direction = (directionRaw === 'out' || directionRaw === 'in' || directionRaw === 'both')
+        ? directionRaw
+        : 'both';
+
+      const edgeTypesRaw = typeof req.query.edgeTypes === 'string' ? req.query.edgeTypes : '';
+      const defaultEdgeTypes = [
+        'LOAD', 'STORE', 'DEFUSE', 'CALL', 'CALLIMPL',
+        'LAMBDA_PARAM', 'LAMBDA_CAPTURE',
+        'BIND_WEBXML', 'BIND_STRUTS_XML', 'BIND_DUBBO_XML', 'BIND_MOTAN_XML',
+        'BIND_MYBATIS_XML', 'BIND_MYBATIS_ANNOTATION',
+        'BIND_SPRING_ANNOTATION',
+        'BIND_JAXRS_ANNOTATION',
+        'BIND_JAXWS_ANNOTATION',
+        'BIND_JDK_HTTPSERVER',
+        'BIND_NETTY',
+        'BIND_THRIFT_IDL',
+        'BIND_JSP',
+        'BIND_JSF',
+        'BIND_JFINAL',
+        'BIND_JBOOT',
+        'BIND_SOLON',
+        'BIND_CXF_XML',
+        'BIND_YAML', 'BIND_PROPERTIES', 'BIND_POM', 'BIND_GRADLE',
+      ];
+      const edgeTypes = edgeTypesRaw
+        ? edgeTypesRaw.split(',').map(s => s.trim()).filter(Boolean)
+        : defaultEdgeTypes;
+
+      const parsedMaxNodes = Number(req.query.maxNodes ?? 400);
+      const maxNodes = Number.isFinite(parsedMaxNodes) ? Math.max(20, Math.min(5000, Math.trunc(parsedMaxNodes))) : 400;
+      const parsedMaxEdges = Number(req.query.maxEdges ?? 2000);
+      const maxEdges = Number.isFinite(parsedMaxEdges) ? Math.max(50, Math.min(20000, Math.trunc(parsedMaxEdges))) : 2000;
+
+      const kuzuPath = path.join(entry.storagePath, 'kuzu');
+      const result = await withKuzuDb(kuzuPath, () => buildNeighborhood(nodeId, k, edgeTypes, direction, { maxNodes, maxEdges }));
+      res.json({
+        ...result,
+        meta: { nodeId, k, direction, edgeTypes, maxNodes, maxEdges },
+      });
+    } catch (err: any) {
+      res.status(statusFromError(err)).json({ error: err.message || 'Failed to build neighborhood' });
+    }
+  });
+
   // Execute Cypher query
   app.post('/api/query', async (req, res) => {
     try {
@@ -241,6 +453,34 @@ export const createServer = async (port: number, host: string = '127.0.0.1') => 
       res.json({ results });
     } catch (err: any) {
       res.status(500).json({ error: err.message || 'Search failed' });
+    }
+  });
+
+  app.get('/api/coverage', async (req, res) => {
+    try {
+      const entry = await resolveRepo(requestedRepo(req));
+      if (!entry) {
+        res.status(404).json({ error: 'Repository not found' });
+        return;
+      }
+
+      const kuzuPath = path.join(entry.storagePath, 'kuzu');
+      const result = await withKuzuDb(kuzuPath, async () => {
+        const edgeRows = await executeQuery(
+          `MATCH ()-[r:CodeRelation]->() WITH r.type AS type RETURN type, count(*) AS cnt`
+        );
+        const tagRows = await executeQuery(
+          `MATCH (n:CodeElement) RETURN n.tags AS tags`
+        );
+        return {
+          generatedAt: new Date().toISOString(),
+          edgesByType: aggregateEdgeTypeCounts(edgeRows as any),
+          tagCounts: aggregateTagCounts(tagRows as any),
+        };
+      });
+      res.json(result);
+    } catch (err: any) {
+      res.status(statusFromError(err)).json({ error: err.message || 'Failed to compute coverage' });
     }
   });
 
